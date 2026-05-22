@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản lý Prompt nâng cao</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .mic-button {
+      transition: all 0.3s ease;
+      padding: 0.5rem;
+      border-radius: 50%;
+      cursor: pointer;
+    }
+    .mic-button:hover { transform: scale(1.1); }
+    .mic-button.recording {
+      background-color: #f87171;
+      color: white;
+      animation: pulse 1.5s infinite;
+    }
+    .mic-button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.7); }
+      70% { box-shadow: 0 0 0 10px rgba(248, 113, 113, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0); }
+    }
+    #voice-status {
+      text-align: center;
+      color: #6b7280;
+      margin-top: 0.5rem;
+      min-height: 1.5rem;
+      font-size: 0.875rem;
+      transition: color 0.2s;
+    }
+    #voice-status.success { color: #10b981; }
+    #voice-status.error { color: #ef4444; }
+    
+    /* Dark mode support */
+    @media (prefers-color-scheme: dark) {
+      body { @apply bg-gray-900 text-gray-100; }
+      .card { @apply bg-gray-800 border-gray-700; }
+      input, select { @apply bg-gray-700 border-gray-600 text-white placeholder-gray-400; }
+    }
+    
+    /* Animation utilities */
+    .fade-in { animation: fadeIn 0.3s ease-in; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    
+    /* Toast notification */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      padding: 12px 24px;
+      border-radius: 8px;
+      color: white;
+      font-weight: 500;
+      z-index: 1000;
+      animation: slideIn 0.3s ease, fadeOut 0.3s ease 2.7s forwards;
+    }
+    .toast.success { background: #10b981; }
+    .toast.error { background: #ef4444; }
+    .toast.info { background: #3b82f6; }
+    @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes fadeOut { to { opacity: 0; transform: translateX(100%); } }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 transition-colors">
+  <div class="max-w-5xl mx-auto bg-white shadow-lg rounded-lg p-6 card">
+    <div class="flex justify-between items-center mb-4">
+      <h1 class="text-2xl font-bold text-indigo-600">📚 Quản lý Prompt Cá Nhân</h1>
+      <button id="themeToggle" class="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700" title="Chuyển chế độ tối/sáng">
+        🌓
+      </button>
+    </div>
+
+    <!-- Form nhập Prompt -->
+    <form id="promptForm" class="space-y-4 mb-6" onsubmit="event.preventDefault(); handleFormSubmit();">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="flex items-center gap-2">
+          <input id="title" type="text" placeholder="Tiêu đề *" required 
+                 class="border rounded p-2 w-full flex-1" aria-label="Tiêu đề prompt" />
+          <button type="button" id="mic-title" class="mic-button text-gray-600 hover:text-indigo-500" 
+                  title="Nhập tiêu đề bằng giọng nói" aria-label="Ghi âm tiêu đề">🎤</button>
+        </div>
+        <div class="flex items-center gap-2 md:col-span-2">
+          <input id="content" type="text" placeholder="Nội dung prompt hoặc URL *" required 
+                 class="border rounded p-2 w-full flex-1" aria-label="Nội dung prompt" />
+          <button type="button" id="mic-content" class="mic-button text-gray-600 hover:text-indigo-500" 
+                  title="Nhập nội dung bằng giọng nói" aria-label="Ghi âm nội dung">🎤</button>
+        </div>
+      </div>
+      
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="flex items-center gap-2">
+          <input id="category" type="text" placeholder="Danh mục * (VD: Toán, AI...)" required list="categoryList"
+                 class="border rounded p-2 w-full flex-1" aria-label="Danh mục" />
+          <datalist id="categoryList"></datalist>
+          <button type="button" id="mic-category" class="mic-button text-gray-600 hover:text-indigo-500" 
+                  title="Nhập danh mục bằng giọng nói" aria-label="Ghi âm danh mục">🎤</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button type="submit" id="submitBtn" class="bg-indigo-500 hover:bg-indigo-600 text-white px-4 py-2 rounded transition">
+          ➕ <span id="submitText">Thêm Prompt</span>
+        </button>
+        <button type="button" id="cancelEdit" class="hidden bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded transition"
+                onclick="cancelEdit()">❌ Huỷ sửa</button>
+        <button type="button" onclick="exportPrompts()" class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded transition">
+          ⬇️ Xuất JSON
+        </button>
+        <label class="bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded cursor-pointer transition">
+          ⬆️ Nhập Prompt
+          <input type="file" id="importFile" class="hidden" accept=".json" />
+        </label>
+        <div class="flex items-center gap-2 ml-auto">
+          <input id="deleteCategoryInput" type="text" placeholder="Xoá danh mục..." 
+                 class="border rounded p-2 text-sm w-40" />
+          <button type="button" onclick="deleteCategory()" 
+                  class="bg-red-500 hover:bg-red-600 text-white px-3 py-2 rounded text-sm transition">
+            🗑️ Xoá
+          </button>
+        </div>
+      </div>
+    </form>
+
+    <!-- Controls -->
+    <div class="space-y-4 mb-4">
+      <div class="flex flex-wrap items-center gap-4">
+        <label class="font-medium">Chế độ hiển thị:</label>
+        <select id="viewMode" class="border rounded p-2">
+          <option value="grouped" selected>Theo nhóm danh mục</option>
+          <option value="all">Tất cả prompt</option>
+        </select>
+        
+        <div id="categoryFilterWrap" class="hidden flex items-center gap-2">
+          <label for="categoryFilter" class="font-medium">Lọc:</label>
+          <select id="categoryFilter" class="border rounded p-2">
+            <option value="all">Tất cả</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="relative">
+        <input id="search" type="text" placeholder="🔍 Tìm theo tiêu đề, nội dung hoặc URL..." 
+               class="w-full border rounded p-2 pr-10" aria-label="Tìm kiếm" />
+        <button id="clearSearch" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 hidden"
+                onclick="clearSearch()" title="Xoá tìm kiếm">✕</button>
+      </div>
+    </div>
+
+    <div id="voice-status" role="status" aria-live="polite"></div>
+
+    <!-- Danh sách Prompt -->
+    <div id="promptList" class="space-y-6 min-h-[200px]"></div>
+    
+    <!-- Empty state -->
+    <div id="emptyState" class="hidden text-center py-8 text-gray-500">
+      <p class="text-lg">📭 Chưa có prompt nào</p>
+      <p class="text-sm">Hãy thêm prompt đầu tiên của bạn!</p>
+    </div>
+    
+    <!-- Pagination -->
+    <div id="pagination" class="mt-6 flex justify-center gap-2 flex-wrap"></div>
+    
+    <!-- Stats -->
+    <div class="mt-4 text-center text-sm text-gray-500" id="stats"></div>
+  </div>
+
+  <script>
+    // ============ CONFIG & STATE ============
+    const CONFIG = {
+      ITEMS_PER_PAGE: 5,
+      DEBOUNCE_DELAY: 300,
+      TOAST_DURATION: 3000,
+      STORAGE_KEY: 'prompts_v2'
+    };
+
+    const state = {
+      prompts: [],
+      editingIndex: -1,
+      currentPage: 1,
+      recognition: null,
+      isRecording: false,
+      currentMicTarget: null,
+      viewMode: 'grouped',
+      searchQuery: '',
+      categoryFilter: 'all'
+    };
+
+    // ============ UTILITY FUNCTIONS ============
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => document.querySelectorAll(sel);
+
+    const escapeHtml = (str) => {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    };
+
+    const isValidUrl = (str) => {
+      try {
+        new URL(str);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const debounce = (func, wait) => {
+      let timeout;
+      return (...args) => {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => func.apply(this, args), wait);
+      };
+    };
+
+    const showToast = (message, type = 'info') => {
+      const toast = document.createElement('div');
+      toast.className = `toast ${type}`;
+      toast.textContent = message;
+      toast.setAttribute('role', 'alert');
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), CONFIG.TOAST_DURATION);
+    };
+
+    const updateVoiceStatus = (message, type = '') => {
+      const el = $('#voice-status');
+      el.textContent = message;
+      el.className = type ? type : '';
+    };
+
+    // ============ SPEECH RECOGNITION ============
+    const setupSpeechRecognition = () => {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      
+      if (!SpeechRecognition) {
+        updateVoiceStatus('⚠️ Trình duyệt không hỗ trợ nhận diện giọng nói', 'error');
+        $$('#mic-title, #mic-content, #mic-category').forEach(btn => btn.disabled = true);
+        return;
+      }
+
+      state.recognition = new SpeechRecognition();
+      state.recognition.lang = 'vi-VN';
+      state.recognition.continuous = false;
+      state.recognition.interimResults = false;
+
+      state.recognition.onstart = () => {
+        state.isRecording = true;
+        state.currentMicTarget?.classList.add('recording');
+        updateVoiceStatus('🎙️ Đang nghe...', 'success');
+      };
+
+      state.recognition.onend = () => {
+        state.isRecording = false;
+        state.currentMicTarget?.classList.remove('recording');
+      };
+
+      state.recognition.onerror = (event) => {
+        state.isRecording = false;
+        state.currentMicTarget?.classList.remove('recording');
+        
+        const errors = {
+          'no-speech': 'Không nhận được giọng nói',
+          'audio-capture': 'Không thể truy cập microphone',
+          'not-allowed': 'Chưa cấp quyền microphone',
+          'network': 'Lỗi kết nối mạng'
+        };
+        updateVoiceStatus(`❌ ${errors[event.error] || 'Lỗi: ' + event.error}`, 'error');
+        showToast(errors[event.error] || 'Lỗi nhận diện giọng nói', 'error');
+      };
+
+      state.recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript.trim();
+        
+        const targetMap = {
+          'mic-title': 'title',
+          'mic-content': 'content', 
+          'mic-category': 'category'
+        };
+        const fieldId = targetMap[state.currentMicTarget?.id];
+        
+        if (fieldId) {
+          $(`#${fieldId}`).value = transcript;
+          updateVoiceStatus(`✓ Đã nhập: "${transcript}"`, 'success');
+          showToast('🎤 Đã nhận diện giọng nói!', 'success');
+        }
+      };
+    };
+
+    const toggleMic = (targetId) => {
+      if (!state.recognition || state.isRecording) {
+        state.recognition?.stop();
+        return;
+      }
+      
+      state.currentMicTarget = $(`#${targetId}`);
+      try {
+        state.recognition.start();
+      } catch (e) {
+        showToast('Không thể khởi động microphone', 'error');
+      }
+    };
+
+    // ============ DATA MANAGEMENT ============
+    const loadPrompts = () => {
+      try {
+        const data = localStorage.getItem(CONFIG.STORAGE_KEY);
+        state.prompts = data ? JSON.parse(data) : [];
+      } catch (e) {
+        console.error('Lỗi đọc localStorage:', e);
+        state.prompts = [];
+        showToast('Lỗi tải dữ liệu!', 'error');
+      }
+    };
+
+    const savePrompts = () => {
+      try {
+        localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state.prompts));
+        updateCategoryDatalist();
+      } catch (e) {
+        if (e.name === 'QuotaExceededError') {
+          showToast('⚠️ Bộ nhớ đầy! Hãy xoá bớt prompt.', 'error');
+        } else {
+          showToast('Lỗi lưu dữ liệu!', 'error');
+        }
+      }
+    };
+
+    const generateId = () => `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+
+    // ============ RENDER FUNCTIONS ============
+    const renderPrompts = () => {
+      const promptList = $('#promptList');
+      const emptyState = $('#emptyState');
+      const stats = $('#stats');
+      
+      // Filter & search
+      const searchLower = state.searchQuery.toLowerCase();
+      let filtered = state.prompts.filter(p => 
+        p.title?.toLowerCase().includes(searchLower) || 
+        p.content?.toLowerCase().includes(searchLower) ||
+        p.url?.toLowerCase().includes(searchLower) ||
+        p.category?.toLowerCase().includes(searchLower)
+      );
+
+      // Category filter (only in grouped mode)
+      if (state.viewMode === 'grouped' && state.categoryFilter !== 'all') {
+        filtered = filtered.filter(p => p.category === state.categoryFilter);
+      }
+
+      // Empty state
+      if (filtered.length === 0) {
+        promptList.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        stats.textContent = '';
+        renderPagination(0);
+        return;
+      }
+      emptyState.classList.add('hidden');
+
+      if (state.viewMode === 'all') {
+        renderFlatList(filtered, promptList);
+        renderPagination(Math.ceil(filtered.length / CONFIG.ITEMS_PER_PAGE));
+      } else {
+        renderGroupedList(filtered, promptList);
+      }
+
+      // Update stats
+      stats.textContent = `📊 ${filtered.length}/${state.prompts.length} prompt | ${new Set(state.prompts.map(p => p.category)).size} danh mục`;
+      
+      // Update clear search button
+      $('#clearSearch').classList.toggle('hidden', !state.searchQuery);
+    };
+
+    const renderFlatList = (prompts, container) => {
+      container.innerHTML = '';
+      const start = (state.currentPage - 1) * CONFIG.ITEMS_PER_PAGE;
+      const pageItems = prompts.slice(start, start + CONFIG.ITEMS_PER_PAGE);
+
+      pageItems.forEach((p, idx) => {
+        const realIndex = state.prompts.findIndex(x => x.id === p.id);
+        const card = createPromptCard(p, realIndex);
+        card.classList.add('fade-in');
+        container.appendChild(card);
+      });
+    };
+
+    const renderGroupedList = (prompts, container) => {
+      container.innerHTML = '';
+      
+      // Group by category
+      const groups = prompts.reduce((acc, p) => {
+        const cat = p.category || 'Khác';
+        if (!acc[cat]) acc[cat] = [];
+        acc[cat].push(p);
+        return acc;
+      }, {});
+
+      const categories = Object.keys(groups).sort();
+      
+      // Update category filter dropdown
+      updateCategoryFilter(categories);
+
+      // Pagination for categories
+      const totalPages = Math.ceil(categories.length / CONFIG.ITEMS_PER_PAGE);
+      const start = (state.currentPage - 1) * CONFIG.ITEMS_PER_PAGE;
+      const visibleCats = categories.slice(start, start + CONFIG.ITEMS_PER_PAGE);
+
+      visibleCats.forEach(cat => {
+        const section = document.createElement('section');
+        section.className = 'mb-6 fade-in';
+        section.innerHTML = `<h2 class="text-lg font-semibold text-indigo-600 mb-3 pb-2 border-b flex justify-between items-center">
+          📁 ${escapeHtml(cat)} 
+          <span class="text-sm font-normal text-gray-500">${groups[cat].length} prompt</span>
+        </h2>`;
+
+        groups[cat].forEach(p => {
+          const index = state.prompts.findIndex(x => x.id === p.id);
+          const card = createPromptCard(p, index);
+          section.appendChild(card);
+        });
+
+        container.appendChild(section);
+      });
+
+      renderPagination(totalPages);
+    };
+
+    const createPromptCard = (p, index) => {
+      const div = document.createElement('div');
+      div.className = 'border rounded-lg p-4 shadow-sm bg-gray-50 hover:shadow-md transition card';
+      div.setAttribute('data-id', p.id);
+
+      const isUrl = isValidUrl(p.content);
+      const contentHtml = isUrl 
+        ? `<a href="${escapeHtml(p.content)}" target="_blank" rel="noopener" 
+             class="text-blue-500 hover:text-blue-700 hover:underline break-all flex items-center gap-1">
+             🔗 ${escapeHtml(p.content)}
+           </a>`
+        : `<p class="whitespace-pre-wrap break-words">${escapeHtml(p.content)}</p>`;
+
+      div.innerHTML = `
+        <div class="flex justify-between items-start gap-4">
+          <div class="flex-1 min-w-0">
+            <h3 class="font-semibold text-gray-800 truncate" title="${escapeHtml(p.title)}">
+              ${escapeHtml(p.title)}
+            </h3>
+            <span class="inline-block mt-1 px-2 py-0.5 text-xs rounded-full bg-indigo-100 text-indigo-700">
+              ${escapeHtml(p.category)}
+            </span>
+          </div>
+          <div class="flex gap-1 flex-shrink-0">
+            <button onclick="copyPrompt(${index})" 
+                    class="p-2 text-blue-500 hover:bg-blue-100 rounded transition" 
+                    title="Sao chép" aria-label="Sao chép prompt">📋</button>
+            <button onclick="editPrompt(${index})" 
+                    class="p-2 text-yellow-500 hover:bg-yellow-100 rounded transition" 
+                    title="Chỉnh sửa" aria-label="Sửa prompt">✏️</button>
+            <button onclick="deletePrompt(${index})" 
+                    class="p-2 text-red-500 hover:bg-red-100 rounded transition" 
+                    title="Xoá" aria-label="Xoá prompt">🗑️</button>
+          </div>
+        </div>
+        <div class="mt-3 text-gray-700 text-sm">${contentHtml}</div>
+        ${p.createdAt ? `<div class="mt-2 text-xs text-gray-400">🕐 ${new Date(p.createdAt).toLocaleDateString('vi-VN')}</div>` : ''}
+      `;
+      return div;
+    };
+
+    const renderPagination = (totalPages) => {
+      const pagination = $('#pagination');
+      pagination.innerHTML = '';
+      
+      if (totalPages <= 1) return;
+
+      // Previous button
+      const prevBtn = document.createElement('button');
+      prevBtn.innerHTML = '◀';
+      prevBtn.className = `px-3 py-1 rounded ${state.currentPage === 1 ? 'bg-gray-200 cursor-not-allowed' : 'bg-gray-200 hover:bg-gray-300'}`;
+      prevBtn.disabled = state.currentPage === 1;
+      prevBtn.onclick = () => { if (state.currentPage > 1) { state.currentPage--; renderPrompts(); } };
+      pagination.appendChild(prevBtn);
+
+      // Page numbers
+      for (let i = 1; i <= totalPages; i++) {
+        // Ellipsis for long pagination
+        if (i > 3 && i < totalPages - 2 && Math.abs(i - state.currentPage) > 1) {
+          if (!pagination.lastChild?.textContent?.includes('…')) {
+            const ellipsis = document.createElement('span');
+            ellipsis.textContent = '…';
+            ellipsis.className = 'px-2 py-1 text-gray-400';
+            pagination.appendChild(ellipsis);
+          }
+          continue;
+        }
+        
+        const btn = document.createElement('button');
+        btn.textContent = i;
+        btn.className = `px-3 py-1 rounded transition ${
+          i === state.currentPage 
+            ? 'bg-indigo-500 text-white font-medium' 
+            : 'bg-gray-200 hover:bg-gray-300'
+        }`;
+        btn.onclick = () => { state.currentPage = i; renderPrompts(); };
+        pagination.appendChild(btn);
+      }
+
+      // Next button
+      const nextBtn = document.createElement('button');
+      nextBtn.innerHTML = '▶';
+      nextBtn.className = `px-3 py-1 rounded ${state.currentPage === totalPages ? 'bg-gray-200 cursor-not-allowed' : 'bg-gray-200 hover:bg-gray-300'}`;
+      nextBtn.disabled = state.currentPage === totalPages;
+      nextBtn.onclick = () => { if (state.currentPage < totalPages) { state.currentPage++; renderPrompts(); } };
+      pagination.appendChild(nextBtn);
+    };
+
+    const updateCategoryFilter = (categories) => {
+      const filter = $('#categoryFilter');
+      const wrap = $('#categoryFilterWrap');
+      
+      if (state.viewMode === 'grouped') {
+        wrap.classList.remove('hidden');
+        const current = filter.value;
+        filter.innerHTML = '<option value="all">✨ Tất cả danh mục</option>';
+        categories.forEach(cat => {
+          const opt = document.createElement('option');
+          opt.value = cat;
+          opt.textContent = cat;
+          filter.appendChild(opt);
+        });
+        if (categories.includes(current)) filter.value = current;
+      } else {
+        wrap.classList.add('hidden');
+      }
+    };
+
+    const updateCategoryDatalist = () => {
+      const datalist = $('#categoryList');
+      const categories = [...new Set(state.prompts.map(p => p.category).filter(Boolean))].sort();
+      datalist.innerHTML = categories.map(cat => `<option value="${escapeHtml(cat)}">`).join('');
+    };
+
+    // ============ FORM & CRUD OPERATIONS ============
+    const handleFormSubmit = () => {
+      const title = $('#title').value.trim();
+      const content = $('#content').value.trim();
+      const category = $('#category').value.trim();
+
+      if (!title || !content || !category) {
+        showToast('⚠️ Vui lòng điền đầy đủ thông tin!', 'error');
+        return;
+      }
+
+      const promptData = {
+        id: state.editingIndex >= 0 ? state.prompts[state.editingIndex].id : generateId(),
+        title,
+        content,
+        category,
+        createdAt: state.editingIndex >= 0 
+          ? state.prompts[state.editingIndex].createdAt 
+          : new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      // Auto-detect and store URL separately
+      if (isValidUrl(content)) {
+        promptData.url = content;
+      }
+
+      if (state.editingIndex >= 0) {
+        state.prompts[state.editingIndex] = promptData;
+        showToast('✓ Đã cập nhật prompt!', 'success');
+        cancelEdit();
+      } else {
+        state.prompts.unshift(promptData); // Add to top
+        showToast('✓ Đã thêm prompt mới!', 'success');
+      }
+
+      // Reset form
+      $('#promptForm').reset();
+      savePrompts();
+      renderPrompts();
+    };
+
+    const editPrompt = (index) => {
+      const p = state.prompts[index];
+      if (!p) return;
+      
+      $('#title').value = p.title;
+      $('#content').value = p.url || p.content;
+      $('#category').value = p.category;
+      
+      state.editingIndex = index;
+      $('#submitText').textContent = 'Cập nhật';
+      $('#cancelEdit').classList.remove('hidden');
+      
+      // Scroll to form
+      $('#promptForm').scrollIntoView({ behavior: 'smooth' });
+      showToast('✏️ Đang chỉnh sửa...', 'info');
+    };
+
+    const cancelEdit = () => {
+      state.editingIndex = -1;
+      $('#promptForm').reset();
+      $('#submitText').textContent = 'Thêm Prompt';
+      $('#cancelEdit').classList.add('hidden');
+    };
+
+    const deletePrompt = (index) => {
+      const p = state.prompts[index];
+      if (!p) return;
+      
+      if (confirm(`Xoá prompt "${p.title}"?\nHành động này không thể hoàn tác.`)) {
+        state.prompts.splice(index, 1);
+        savePrompts();
+        renderPrompts();
+        showToast('🗑️ Đã xoá prompt!', 'success');
+        
+        // If editing this item, cancel edit
+        if (state.editingIndex === index) cancelEdit();
+      }
+    };
+
+    const copyPrompt = async (index) => {
+      const content = state.prompts[index]?.content;
+      if (!content) return;
+      
+      try {
+        await navigator.clipboard.writeText(content);
+        showToast('📋 Đã sao chép vào clipboard!', 'success');
+      } catch {
+        // Fallback for older browsers
+        const textarea = document.createElement('textarea');
+        textarea.value = content;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        showToast('📋 Đã sao chép!', 'success');
+      }
+    };
+
+    const deleteCategory = () => {
+      const cat = $('#deleteCategoryInput').value.trim();
+      if (!cat) {
+        showToast('⚠️ Nhập tên danh mục cần xoá', 'error');
+        return;
+      }
+      
+      const count = state.prompts.filter(p => p.category === cat).length;
+      if (count === 0) {
+        showToast(`❌ Không tìm thấy prompt trong "${cat}"`, 'error');
+        return;
+      }
+      
+      if (confirm(`Xoá ${count} prompt trong danh mục "${cat}"?\nKhông thể hoàn tác!`)) {
+        state.prompts = state.prompts.filter(p => p.category !== cat);
+        savePrompts();
+        renderPrompts();
+        showToast(`✓ Đã xoá ${count} prompt!`, 'success');
+        $('#deleteCategoryInput').value = '';
+      }
+    };
+
+    // ============ IMPORT/EXPORT ============
+    const exportPrompts = () => {
+      if (state.prompts.length === 0) {
+        showToast('⚠️ Không có dữ liệu để xuất!', 'error');
+        return;
+      }
+      
+      const data = JSON.stringify(state.prompts, null, 2);
+      const blob = new Blob([data], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `prompts-${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('⬇️ Đã xuất file JSON!', 'success');
+    };
+
+    const importPrompts = (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      
+      if (file.type !== 'application/json' && !file.name.endsWith('.json')) {
+        showToast('⚠️ Chỉ hỗ trợ file .json', 'error');
+        event.target.value = '';
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!Array.isArray(imported)) throw new Error('Dữ liệu không phải mảng');
+          
+          // Validate & normalize
+          const valid = imported
+            .filter(p => p?.title && p?.content && p?.category)
+            .map(p => ({
+              id: p.id || generateId(),
+              title: String(p.title),
+              content: String(p.content),
+              category: String(p.category),
+              url: p.url || (isValidUrl(p.content) ? p.content : null),
+              createdAt: p.createdAt || new Date().toISOString()
+            }));
+
+          // Merge: skip duplicates by ID or title+category
+          const existing = new Set(state.prompts.map(p => p.id));
+          const newPrompts = valid.filter(p => !existing.has(p.id));
+          
+          if (newPrompts.length === 0) {
+            showToast('⚠️ Không có prompt mới để thêm', 'info');
+          } else {
+            state.prompts = [...newPrompts, ...state.prompts];
+            savePrompts();
+            renderPrompts();
+            showToast(`✓ Đã nhập ${newPrompts.length} prompt!`, 'success');
+          }
+        } catch (err) {
+          showToast(`❌ Lỗi file: ${err.message}`, 'error');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    };
+
+    // ============ EVENT HANDLERS ============
+    const setupEventListeners = () => {
+      // Voice buttons
+      ['mic-title', 'mic-content', 'mic-category'].forEach(id => {
+        $(`#${id}`)?.addEventListener('click', () => toggleMic(id));
+      });
+
+      // Search with debounce
+      const debouncedSearch = debounce((e) => {
+        state.searchQuery = e.target.value;
+        state.currentPage = 1;
+        renderPrompts();
+      }, CONFIG.DEBOUNCE_DELAY);
+      $('#search')?.addEventListener('input', debouncedSearch);
+
+      // View mode & category filter
+      $('#viewMode')?.addEventListener('change', (e) => {
+        state.viewMode = e.target.value;
+        state.currentPage = 1;
+        renderPrompts();
+      });
+      $('#categoryFilter')?.addEventListener('change', (e) => {
+        state.categoryFilter = e.target.value;
+        state.currentPage = 1;
+        renderPrompts();
+      });
+
+      // Import file
+      $('#importFile')?.addEventListener('change', importPrompts);
+
+      // Theme toggle
+      $('#themeToggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        const isDark = document.documentElement.classList.contains('dark');
+        localStorage.setItem('theme', isDark ? 'dark' : 'light');
+        showToast(isDark ? '🌙 Chế độ tối' : '☀️ Chế độ sáng', 'info');
+      });
+
+      // Keyboard shortcuts
+      document.addEventListener('keydown', (e) => {
+        // Ctrl/Cmd + K: Focus search
+        if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+          e.preventDefault();
+          $('#search')?.focus();
+        }
+        // Escape: Clear search / Cancel edit
+        if (e.key === 'Escape') {
+          if (state.searchQuery) {
+            clearSearch();
+          } else if (state.editingIndex >= 0) {
+            cancelEdit();
+          }
+        }
+      });
+    };
+
+    const clearSearch = () => {
+      $('#search').value = '';
+      state.searchQuery = '';
+      state.currentPage = 1;
+      renderPrompts();
+      $('#search').focus();
+    };
+
+    // ============ INITIALIZATION ============
+    const init = () => {
+      // Load theme preference
+      const savedTheme = localStorage.getItem('theme');
+      if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
+      }
+
+      loadPrompts();
+      setupSpeechRecognition();
+      setupEventListeners();
+      renderPrompts();
+      
+      // Accessibility: Focus management
+      $('#search')?.setAttribute('aria-describedby', 'voice-status');
+    };
+
+    // Start app when DOM ready
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
